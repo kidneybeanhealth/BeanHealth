@@ -14,6 +14,7 @@ import { DataProvider } from './contexts/DataContext';
 import ErrorBoundary from './components/ui/ErrorBoundary';
 import ReturnToAdminButton from './components/ui/ReturnToAdminButton';
 import AppRoutes from './routes';
+import WebAnalytics from './lib/webAnalytics';
 import { Capacitor } from '@capacitor/core';
 import { App as CapacitorApp } from '@capacitor/app';
 import { Browser } from '@capacitor/browser';
@@ -204,6 +205,7 @@ const App: React.FC = () => {
                 <AppRoutes />
                 <ReturnToAdminButton />
               </div>
+              <WebAnalytics />
             </DeepLinkHandler>
           </DataProvider>
         </AuthProvider>

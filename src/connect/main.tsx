@@ -12,6 +12,7 @@ import { Toaster } from 'react-hot-toast';
 import '../index.css';
 import { ConnectSessionProvider } from './session';
 import ConnectApp from './ConnectApp';
+import WebAnalytics from '../lib/webAnalytics';
 
 const basename = window.location.pathname === '/connect' || window.location.pathname.startsWith('/connect/') ? '/connect' : '';
 
@@ -21,6 +22,7 @@ createRoot(document.getElementById('connect-root')!).render(
             <ConnectSessionProvider>
                 <ConnectApp />
                 <Toaster position="top-center" toastOptions={{ duration: 4000, style: { fontSize: 14 } }} />
+                <WebAnalytics />
             </ConnectSessionProvider>
         </BrowserRouter>
     </React.StrictMode>
