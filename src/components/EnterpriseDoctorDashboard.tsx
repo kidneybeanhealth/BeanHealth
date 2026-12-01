@@ -20,6 +20,7 @@ import {
     type ReceptionReviewFilter,
 } from '../services/enterpriseReviewService';
 import AdmittedPatientsPanel, { type AdmittedPrescribeContext } from './enterprise/AdmittedPatientsPanel';
+import AddToQueueModal from './enterprise/AddToQueueModal';
 import QueuePatientMetricsPanel from './enterprise/QueuePatientMetricsPanel';
 import { LogoIcon } from './icons/LogoIcon';
 import DoctorSettingsModal from './modals/DoctorSettingsModal';
@@ -71,6 +72,8 @@ interface QueueItem {
     created_at: string;
     updated_at?: string;
     preparing_by?: string | null;
+    /** Set when this row was added from the doctor/PA dashboard; NULL = reception. */
+    added_by?: string | null;
     patient: Patient;
 }
 
@@ -304,8 +307,8 @@ const EnterpriseDoctorDashboard: React.FC<EnterpriseDoctorDashboardProps> = ({
 
             // Sort by token_number numerically (not lexicographically)
             const sortedData = (data || []).sort((a: any, b: any) => {
-                const numA = parseInt(a.patient?.token_number?.replace(/\D/g, '') || '0', 10);
-                const numB = parseInt(b.patient?.token_number?.replace(/\D/g, '') || '0', 10);
+                const numA = parseInt(String(a.token_number || a.patient?.token_number || '').replace(/\D/g, '') || '0', 10);
+                const numB = parseInt(String(b.token_number || b.patient?.token_number || '').replace(/\D/g, '') || '0', 10);
                 return numA - numB;
             });
             setQueue(sortedData);
@@ -837,7 +840,9 @@ const EnterpriseDoctorDashboard: React.FC<EnterpriseDoctorDashboardProps> = ({
         setPastRxQueueItem(null);
         setSelectedPatient({
             ...item.patient,
-            token_number: item.patient.token_number || item.token_number
+            // The queue row's own token first: when a patient sits in two doctors'
+            // queues, patient.token_number is the other visit's number.
+            token_number: item.token_number || item.patient.token_number
         });
         setSelectedQueueId(item.id);
 
@@ -1117,7 +1122,7 @@ const EnterpriseDoctorDashboard: React.FC<EnterpriseDoctorDashboardProps> = ({
         await setPreparingIndicator(queueItem.id);
         setSelectedPatient({
             ...queueItem.patient,
-            token_number: queueItem.patient.token_number || queueItem.token_number
+            token_number: queueItem.token_number || queueItem.patient.token_number
         });
         setSelectedQueueId(queueItem.id);
         if (mode === 'new') {
@@ -1582,6 +1587,40 @@ const EnterpriseDoctorDashboard: React.FC<EnterpriseDoctorDashboardProps> = ({
     const [admitCandidate, setAdmitCandidate] = useState<{ queueId: string; patientName: string; mrNumber: string | null } | null>(null);
     const [admittedRefreshToken, setAdmittedRefreshToken] = useState(0);
     const [prescribeCandidate, setPrescribeCandidate] = useState<{ queueItem: QueueItem; mode: 'new' | 'past' } | null>(null);
+    // "Add to my queue": the doctor/PA gives a patient a token when reception is busy.
+    const [showAddToQueue, setShowAddToQueue] = useState(false);
+
+    const handleAddedToQueue = useCallback(async ({ queueId, tokenNumber, patientId, prescribeNow }: {
+        queueId: string; tokenNumber: string; patientId: string; prescribeNow: boolean;
+    }) => {
+        logViewEvent('write.queue.add_patient', {
+            eventCategory: 'write',
+            patientId,
+            queueId,
+            metadata: { token_number: tokenNumber, source: 'doctor_dashboard' },
+        });
+        fetchQueue(true);
+        if (!prescribeNow) return;
+        setShowAddToQueue(false);
+        try {
+            const { data, error } = await withTimeout(
+                (supabase
+                    .from('hospital_queues' as any)
+                    .select(`*, patient:hospital_patients!hospital_queues_patient_id_fkey(*)`)
+                    .eq('id', queueId)
+                    .single()) as any,
+                10000,
+                'Timed out opening the new queue entry'
+            ) as { data: any; error: any };
+            if (error || !data) throw error || new Error('Queue entry not found');
+            setViewMode('queue');
+            // Same "Prescribe for … with MR …?" check as tapping Prescribe on the row.
+            setPrescribeCandidate({ queueItem: data as QueueItem, mode: 'new' });
+        } catch (err) {
+            console.error('Open prescription after add failed:', err);
+            toast.error(`Token ${tokenNumber} added. Open it from the queue to prescribe.`);
+        }
+    }, [fetchQueue, logViewEvent]);
 
     // Edit & Resend state
     const [editResendItem, setEditResendItem] = useState<any>(null);
@@ -2177,6 +2216,16 @@ const EnterpriseDoctorDashboard: React.FC<EnterpriseDoctorDashboardProps> = ({
                                 </div>
                                 <div className="flex flex-wrap items-center gap-2 sm:gap-3 mt-3 sm:mt-0 w-full sm:w-auto">
                                     <button
+                                        onClick={() => setShowAddToQueue(true)}
+                                        className="flex-1 sm:flex-none px-3 sm:px-4 py-2 text-xs sm:text-sm font-bold text-white bg-gray-900 rounded-xl hover:bg-black shadow-lg shadow-gray-900/20 transition-all hover:-translate-y-0.5 flex items-center justify-center gap-1.5 sm:gap-2 shrink-0 min-w-[120px]"
+                                        title="Give a patient a token when reception is busy"
+                                    >
+                                        <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 4v16m8-8H4" />
+                                        </svg>
+                                        <span>Add Patient</span>
+                                    </button>
+                                    <button
                                         onClick={() => setShowManageDrugsModal(true)}
                                         className="flex-1 sm:flex-none px-3 sm:px-4 py-2 text-xs sm:text-sm font-bold text-white bg-gradient-to-r from-purple-500 to-pink-500 rounded-xl hover:from-purple-600 hover:to-pink-600 shadow-lg shadow-purple-500/25 transition-all hover:-translate-y-0.5 flex items-center justify-center gap-1.5 sm:gap-2 shrink-0 min-w-[120px]"
                                     >
@@ -2225,7 +2274,7 @@ const EnterpriseDoctorDashboard: React.FC<EnterpriseDoctorDashboardProps> = ({
                                                     <div className={`w-14 h-12 sm:w-16 sm:h-12 rounded-xl flex items-center justify-center font-bold text-base shadow-sm flex-shrink-0 px-2
                                                         ${item.status === 'pending' ? 'bg-orange-50 text-orange-600' :
                                                             item.status === 'in_progress' ? 'bg-blue-50 text-blue-600' : 'bg-emerald-50 text-emerald-600'}`}>
-                                                        {item.patient.token_number}
+                                                        {item.token_number || item.patient.token_number}
                                                     </div>
                                                     <div>
                                                         <h4 className="text-lg font-bold text-gray-900">{item.patient.name}</h4>
@@ -2241,6 +2290,11 @@ const EnterpriseDoctorDashboard: React.FC<EnterpriseDoctorDashboardProps> = ({
                                                             <div className="mt-0.5 inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-amber-50 border border-amber-200 text-amber-700 text-xs font-bold">
                                                                 <span className="w-1.5 h-1.5 rounded-full bg-amber-500 animate-pulse" />
                                                                 {item.preparing_by} preparing
+                                                            </div>
+                                                        )}
+                                                        {item.added_by && (
+                                                            <div className="mt-0.5 ml-1 inline-flex items-center px-2 py-0.5 rounded-full bg-sky-50 border border-sky-200 text-sky-700 text-xs font-bold" title="Added from this dashboard, not at reception">
+                                                                Added by {item.added_by}
                                                             </div>
                                                         )}
                                                         <div className="mt-2 flex flex-wrap items-center gap-2">
@@ -2420,7 +2474,7 @@ const EnterpriseDoctorDashboard: React.FC<EnterpriseDoctorDashboardProps> = ({
                                                         {item.admission_status === 'admitted' ? (
                                                             <span className="font-bold bg-rose-50 text-rose-700 px-1.5 py-0.5 rounded text-xs border border-rose-200 uppercase tracking-wide">Admitted</span>
                                                         ) : (
-                                                            <span className="font-mono bg-gray-100 px-1.5 py-0.5 rounded text-gray-700 text-xs">#{item.patient?.token_number}</span>
+                                                            <span className="font-mono bg-gray-100 px-1.5 py-0.5 rounded text-gray-700 text-xs">#{item.token_number || item.patient?.token_number}</span>
                                                         )}
                                                         <span className="w-1 h-1 bg-gray-300 rounded-full"></span>
                                                         <span>{new Date(item.updated_at || item.created_at).toLocaleTimeString()}</span>
@@ -3270,6 +3324,17 @@ const EnterpriseDoctorDashboard: React.FC<EnterpriseDoctorDashboardProps> = ({
                     hospitalId={currentDoctor.hospital_id}
                     chiefDoctorId={currentDoctor.id}
                     sessionToken={actorSession.sessionToken}
+                />
+            )}
+
+            {showAddToQueue && (
+                <AddToQueueModal
+                    hospitalId={currentDoctor.hospital_id}
+                    doctorId={currentDoctor.id}
+                    doctorName={formatDoctorName(currentDoctor.name)}
+                    addedBy={actorDisplayName}
+                    onClose={() => setShowAddToQueue(false)}
+                    onAdded={handleAddedToQueue}
                 />
             )}
 

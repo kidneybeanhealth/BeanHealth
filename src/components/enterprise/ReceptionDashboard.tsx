@@ -28,6 +28,7 @@ import StopFollowupModal from './StopFollowupModal';
 import MissedFollowupMonths, { buildMissedMonths, missedReviewDate } from './MissedFollowupMonths';
 import { DEFAULT_LABEL_SETTINGS, printLabels, type LabelPatient, type LabelSettings } from './patientLabel';
 import { writePatientWithContact, selectPatientsDegrading } from '../../services/labelPrintService';
+import { addPatientToQueue, completeEarlyReview, TokenTakenError, AlreadyInQueueError } from '../../services/queueRegistrationService';
 import PastRecordsFilterChips from './PastRecordsFilterChips';
 import PastRecordsPatientCard, {
     getReviewFilterLabel,
@@ -61,6 +62,8 @@ interface QueueItem {
     queue_number: number;
     token_number?: string | null;
     status: 'pending' | 'in_progress' | 'completed' | 'cancelled';
+    /** Set when the doctor/PA dashboard added this row ("Add to my queue"); NULL = reception. */
+    added_by?: string | null;
     patient: {
         id?: string;
         name: string;
@@ -1673,8 +1676,9 @@ const ReceptionDashboard: React.FC = () => {
             // Reset override flag after it's been used
             duplicateOverrideRef.current = false;
 
-            // Assign the validated manual token to globalToken variable to maintain compatibility with updated code below
-            const globalToken = manualToken;
+            // The token is confirmed by the database below (queue_add_patient);
+            // this is only what reception asked for.
+            let globalToken = manualToken;
             if (patientId) {
                 const patientPayload: any = {
                     name: walkInForm.name,
@@ -1686,11 +1690,10 @@ const ReceptionDashboard: React.FC = () => {
                     phone: normalizedPhone,
                     linked_user_id: linkedUserId || null
                 };
-                // Skip patient token update on duplicate override — the second queue entry
-                // for a different doctor gets its own token stored on hospital_queues.token_number
-                if (!wasDuplicateOverride) {
-                    patientPayload.token_number = globalToken;
-                }
+                // patient.token_number is written by queue_add_patient once the
+                // token is confirmed (skipped on duplicate override — the second
+                // queue entry for a different doctor keeps its own token on
+                // hospital_queues.token_number).
                 // omitBlank: an address the receptionist did not type is not an
                 // instruction to erase the one on file. Typing an MR number
                 // without picking from the dropdown leaves these boxes empty.
@@ -1712,7 +1715,7 @@ const ReceptionDashboard: React.FC = () => {
                         name: walkInForm.name,
                         age: walkInForm.age.trim() || null,
                         gender: walkInForm.gender || null,
-                        token_number: globalToken, // Use calculated global token
+                        token_number: null, // set by queue_add_patient below
                         mr_number: normalizedMrNumber,
                         father_husband_name: walkInForm.fatherHusbandName || null,
                         place: walkInForm.place || null,
@@ -1728,71 +1731,37 @@ const ReceptionDashboard: React.FC = () => {
 
             if (!patientId) throw new Error('Patient save failed');
 
-            let nextQueueNo = 1;
-            let queueError: any = null;
-
-            // Doctor-Specific Queue Number
-            const todayStart = new Date();
-            todayStart.setHours(0, 0, 0, 0);
-            const tomorrowStart = new Date(todayStart);
-            tomorrowStart.setDate(tomorrowStart.getDate() + 1);
-
-            const maxQueue = await supabase
-                .from('hospital_queues')
-                .select('queue_number')
-                .eq('doctor_id', walkInForm.doctorId)
-                .gte('created_at', todayStart.toISOString())
-                .lt('created_at', tomorrowStart.toISOString())
-                .order('queue_number', { ascending: false })
-                .limit(1);
-
-            if (maxQueue.error) throw maxQueue.error;
-            nextQueueNo = ((maxQueue.data?.[0] as any)?.queue_number || 0) + 1;
-
-            const queueInsert = await (supabase
-                .from('hospital_queues') as any)
-                .insert({
-                    hospital_id: profile.id,
-                    patient_id: patientId,
-                    doctor_id: walkInForm.doctorId,
-                    queue_number: nextQueueNo,
-                    token_number: globalToken,
-                    status: 'pending'
+            // Token and queue number are chosen by the database under a lock, so
+            // the doctor/PA "Add to my queue" can never hand out the same token.
+            try {
+                const added = await addPatientToQueue({
+                    hospitalId: profile.id,
+                    patientId,
+                    doctorId: walkInForm.doctorId,
+                    tokenNumber: globalToken,
+                    setPatientToken: !wasDuplicateOverride,
                 });
-            queueError = queueInsert.error;
-
-            if (queueError) {
-                console.error('Queue Insertion Error:', queueError);
-                throw new Error(queueError.message);
+                globalToken = added.tokenNumber;
+            } catch (queueErr) {
+                if (queueErr instanceof TokenTakenError && queueErr.nextFree) {
+                    // Another screen took this token since the form opened.
+                    setWalkInForm(prev => ({ ...prev, tokenNumber: queueErr.nextFree as string }));
+                    toast.error(`Token #${queueErr.token} was just taken. Changed to #${queueErr.nextFree} — press Register again.`, { id: toastId, duration: 6000 });
+                    fetchQueue(true);
+                    return;
+                }
+                if (queueErr instanceof AlreadyInQueueError) {
+                    toast.error(`${existingPatientName || walkInForm.name || 'Patient'} is already waiting for this doctor.`, { id: toastId });
+                    fetchQueue(true);
+                    return;
+                }
+                throw queueErr;
             }
 
             // Auto-complete pending review if returning patient walked in early
             if (isExistingPatient && patientId) {
-                try {
-                    const { data: activeReview } = await (supabase as any)
-                        .from('hospital_patient_reviews')
-                        .select('id')
-                        .eq('hospital_id', profile.id)
-                        .eq('patient_id', patientId)
-                        .in('status', ['pending', 'rescheduled'])
-                        .order('next_review_date', { ascending: true })
-                        .limit(1)
-                        .maybeSingle();
-
-                    if (activeReview?.id) {
-                        await (supabase as any)
-                            .from('hospital_patient_reviews')
-                            .update({
-                                status: 'completed',
-                                completed_at: new Date().toISOString(),
-                                updated_at: new Date().toISOString(),
-                            })
-                            .eq('id', activeReview.id);
-
-                        toast.success('Review marked as completed — patient visited early', { duration: 4000 });
-                    }
-                } catch (reviewErr) {
-                    console.warn('Auto-complete review failed (non-critical):', reviewErr);
+                if (await completeEarlyReview(profile.id, patientId)) {
+                    toast.success('Review marked as completed — patient visited early', { duration: 4000 });
                 }
             }
 
@@ -2543,6 +2512,11 @@ const ReceptionDashboard: React.FC = () => {
                                                     <div className="mt-0.5 inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-amber-50 border border-amber-200 text-amber-700 text-[10px] font-bold">
                                                         <span className="w-1.5 h-1.5 rounded-full bg-amber-500 animate-pulse" />
                                                         {item.preparing_by} preparing
+                                                    </div>
+                                                )}
+                                                {item.added_by && (
+                                                    <div className="mt-0.5 ml-1 inline-flex items-center px-2 py-0.5 rounded-full bg-sky-50 border border-sky-200 text-sky-700 text-[10px] font-bold" title="Added from the doctor's dashboard, not at reception">
+                                                        Added by {item.added_by}
                                                     </div>
                                                 )}
                                                 <div className="flex items-center gap-2 flex-wrap text-sm text-gray-700 mt-1">
