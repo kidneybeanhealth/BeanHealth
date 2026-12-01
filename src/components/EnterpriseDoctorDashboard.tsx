@@ -1946,6 +1946,65 @@ const EnterpriseDoctorDashboard: React.FC<EnterpriseDoctorDashboardProps> = ({
     // Fix 5: Keep the ref in sync so interval/realtime closures see the latest value
     useEffect(() => { isModalOpenRef.current = isAnyModalOpen; }, [isAnyModalOpen]);
 
+
+    /**
+     * Patient Feedback, Team & Audit, settings and reload. Rendered in the header
+     * below xl (under Dialysis Rx / BeanHealth AI) and beside the tabs on wide
+     * screens. Icon-only on a phone; the name is in the title and aria-label.
+     */
+    const toolBtn = 'inline-flex items-center justify-center gap-1.5 p-2 sm:px-3 sm:py-2 bg-white rounded-2xl border border-gray-200 transition-all shadow-sm text-sm font-bold whitespace-nowrap';
+    const renderToolButtons = () => (
+        <div className="flex items-center gap-2 flex-wrap">
+            {/* Chief doctors only — see canViewFeedback. Same register as
+                Past Records ▸ Reports ▸ Patient Feedback, one click instead of three. */}
+            {canViewFeedback && (
+                <button
+                    onClick={() => setShowFeedbackModal(true)}
+                    className={`${toolBtn} text-gray-700 hover:text-orange-700 hover:border-orange-200`}
+                    title="Patient Feedback"
+                    aria-label="Patient Feedback"
+                >
+                    <svg className="w-5 h-5 sm:hidden" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M8 10h.01M12 10h.01M16 10h.01M21 12c0 4.418-4.03 8-9 8a9.86 9.86 0 01-4-.83L3 20l1.4-3.72A7.6 7.6 0 013 12c0-4.418 4.03-8 9-8s9 3.582 9 8z" /></svg>
+                    <span className="hidden sm:inline">Patient Feedback</span>
+                </button>
+            )}
+            {canManageTeamAudit && (
+                <button
+                    onClick={() => setShowTeamAuditModal(true)}
+                    className={`${toolBtn} text-gray-700 hover:text-blue-700 hover:border-blue-200`}
+                    title="Team & Audit"
+                    aria-label="Team & Audit"
+                >
+                    <svg className="w-5 h-5 sm:hidden" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M17 20h5v-2a3 3 0 00-5.356-1.857M17 20H7m10 0v-2c0-.656-.126-1.283-.356-1.857M7 20H2v-2a3 3 0 015.356-1.857M7 20v-2c0-.656.126-1.283.356-1.857m0 0a5.002 5.002 0 019.288 0M15 7a3 3 0 11-6 0 3 3 0 016 0z" /></svg>
+                    <span className="hidden sm:inline">Team &amp; Audit</span>
+                </button>
+            )}
+            <button
+                onClick={() => setShowSettingsModal(true)}
+                className={`p-2 sm:p-2.5 bg-white text-gray-500 hover:text-blue-600 rounded-2xl border border-gray-200 hover:border-blue-200 transition-all shadow-sm flex-shrink-0 ${currentDoctor.signature_url ? '' : 'animate-pulse ring-2 ring-blue-500/20'}`}
+                title="Doctor Settings & Signature"
+                aria-label="Doctor Settings & Signature"
+            >
+                <div className="relative">
+                    <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15.232 5.232l3.536 3.536m-2.036-5.036a2.5 2.5 0 113.536 3.536L6.5 21.036H3v-3.572L16.732 3.732z" /></svg>
+                    {!currentDoctor.signature_url && (
+                        <span className="absolute -top-1 -right-1 w-2.5 h-2.5 bg-blue-500 rounded-full border border-white"></span>
+                    )}
+                </div>
+            </button>
+            <button
+                onClick={() => viewMode === 'queue' ? fetchQueue() : fetchHistory()}
+                className="p-2 sm:p-2.5 bg-white text-gray-400 hover:text-gray-900 rounded-2xl border border-gray-200 hover:border-gray-300 transition-all shadow-sm flex-shrink-0"
+                title="Reload"
+                aria-label="Reload"
+            >
+                <svg className={`w-5 h-5 ${loading ? 'animate-spin' : ''}`} fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15" />
+                </svg>
+            </button>
+        </div>
+    );
+
     return (
         <div className="min-h-screen bg-gray-100 dark:bg-black font-sans selection:bg-secondary-100 selection:text-secondary-900">
             {/* Nav - Floating Glassmorphism Header */}
@@ -2031,7 +2090,8 @@ const EnterpriseDoctorDashboard: React.FC<EnterpriseDoctorDashboardProps> = ({
                                 </div>
                             )}
                         </div>
-                        <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2 sm:gap-3 w-full sm:w-auto flex-shrink-0">
+                        <div className="flex flex-col items-stretch sm:items-end gap-3 w-full sm:w-auto flex-shrink-0">
+                        <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2 sm:gap-3 w-full sm:w-auto">
                         <button
                             onClick={() => setShowDialysisPicker(true)}
                             className="inline-flex items-center justify-center gap-2 px-4 sm:px-5 py-2.5 sm:py-3 bg-cyan-600 text-white rounded-xl border border-cyan-600 hover:bg-cyan-700 transition-all shadow-sm shadow-cyan-600/25 text-xs sm:text-sm font-bold whitespace-nowrap w-full sm:w-auto"
@@ -2064,93 +2124,49 @@ const EnterpriseDoctorDashboard: React.FC<EnterpriseDoctorDashboardProps> = ({
                             </div>
                         </button>
                         </div>
+                        {/* Below xl the tool buttons live here, so the tabs below get a full row. */}
+                        <div className="xl:hidden flex sm:justify-end">{renderToolButtons()}</div>
+                        </div>
                     </div>
 
-                    {/* Row 2: Tabs + Settings + Reload */}
-                    <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2 sm:gap-3">
-                        {/* Tab switcher — scrollable container prevents overflow on small tablets */}
-                        <div className="flex-1 overflow-x-auto">
-                            <div className="bg-white p-1 rounded-2xl border border-gray-200 shadow-sm inline-grid grid-cols-5 gap-1 min-w-max w-full max-w-3xl">
-                                <button
-                                    onClick={() => setViewMode('queue')}
-                                    className={`px-2.5 md:px-4 py-1.5 rounded-xl text-center text-[10px] sm:text-xs md:text-sm font-bold transition-all duration-200 whitespace-nowrap ${viewMode === 'queue' ? 'bg-black text-white shadow-md' : 'text-gray-700 hover:text-black hover:bg-gray-50'}`}
-                                >
-                                    Active Queue
-                                </button>
-                                <button
-                                    onClick={() => setViewMode('history')}
-                                    className={`px-2.5 md:px-4 py-1.5 rounded-xl text-center text-[10px] sm:text-xs md:text-sm font-bold transition-all duration-200 whitespace-nowrap ${viewMode === 'history' ? 'bg-black text-white shadow-md' : 'text-gray-700 hover:text-black hover:bg-gray-50'}`}
-                                >
-                                    History Log
-                                </button>
-                                <button
-                                    onClick={() => setViewMode('past_records')}
-                                    className={`px-2.5 md:px-4 py-1.5 rounded-xl text-center text-[10px] sm:text-xs md:text-sm font-bold transition-all duration-200 whitespace-nowrap ${viewMode === 'past_records' ? 'bg-black text-white shadow-md' : 'text-gray-700 hover:text-black hover:bg-gray-50'}`}
-                                >
-                                    Past Records
-                                </button>
-                                <button
-                                    onClick={() => setViewMode('admitted')}
-                                    className={`px-2.5 md:px-4 py-1.5 rounded-xl text-center text-[10px] sm:text-xs md:text-sm font-bold transition-all duration-200 whitespace-nowrap ${viewMode === 'admitted' ? 'bg-rose-600 text-white shadow-md' : 'text-gray-700 hover:text-rose-700 hover:bg-rose-50'}`}
-                                >
-                                    Admitted
-                                </button>
-                                <button
-                                    onClick={() => setViewMode('transplant')}
-                                    className={`px-2.5 md:px-4 py-1.5 rounded-xl text-center text-[10px] sm:text-xs md:text-sm font-bold transition-all duration-200 whitespace-nowrap ${viewMode === 'transplant' ? 'bg-teal-600 text-white shadow-md' : 'text-gray-700 hover:text-teal-700 hover:bg-teal-50'}`}
-                                    title="Kidney and liver transplant recipients, with their own follow-up list"
-                                >
-                                    Transplant
-                                </button>
-                            </div>
-                        </div>
-
-                        {/* Settings & Reload — always a tight horizontal row */}
-                        <div className="flex items-center gap-2 flex-shrink-0">
-                            {/* Chief doctors only — see canViewFeedback. Same register as
-                                Past Records ▸ Reports ▸ Patient Feedback, one click instead of three. */}
-                            {canViewFeedback && (
-                                <button
-                                    onClick={() => setShowFeedbackModal(true)}
-                                    className="px-3 py-2 bg-white text-gray-700 hover:text-orange-700 rounded-2xl border border-gray-200 hover:border-orange-200 transition-all shadow-sm text-xs sm:text-sm font-bold whitespace-nowrap"
-                                    title="Patient Feedback"
-                                >
-                                    {/* Shorter on a phone, where this row also holds Team & Audit and two icons. */}
-                                    <span className="sm:hidden">Feedback</span>
-                                    <span className="hidden sm:inline">Patient Feedback</span>
-                                </button>
-                            )}
-                            {canManageTeamAudit && (
-                                <button
-                                    onClick={() => setShowTeamAuditModal(true)}
-                                    className="px-3 py-2 bg-white text-gray-700 hover:text-blue-700 rounded-2xl border border-gray-200 hover:border-blue-200 transition-all shadow-sm text-xs sm:text-sm font-bold whitespace-nowrap"
-                                    title="Team & Audit"
-                                >
-                                    Team & Audit
-                                </button>
-                            )}
+                    {/* Row 2: tabs. Below xl the tool buttons sit in the header above, so the
+                        tabs get the full width: five equal segments (3 + 2 on a phone) and no
+                        sideways scroll strip hiding behind other buttons. */}
+                    <div className="flex flex-col xl:flex-row xl:items-center xl:justify-between gap-3">
+                        <div className="bg-white p-1 rounded-2xl border border-gray-200 shadow-sm grid grid-cols-3 sm:grid-cols-5 gap-1 w-full xl:max-w-3xl">
                             <button
-                                onClick={() => setShowSettingsModal(true)}
-                                className={`p-2 sm:p-2.5 bg-white text-gray-500 hover:text-blue-600 rounded-2xl border border-gray-200 hover:border-blue-200 transition-all shadow-sm flex-shrink-0 ${currentDoctor.signature_url ? '' : 'animate-pulse ring-2 ring-blue-500/20'}`}
-                                title="Doctor Settings & Signature"
+                                onClick={() => setViewMode('queue')}
+                                className={`px-2 md:px-4 py-2 rounded-xl text-center text-xs md:text-sm font-bold transition-all duration-200 whitespace-nowrap ${viewMode === 'queue' ? 'bg-black text-white shadow-md' : 'text-gray-700 hover:text-black hover:bg-gray-50'}`}
                             >
-                                <div className="relative">
-                                    <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15.232 5.232l3.536 3.536m-2.036-5.036a2.5 2.5 0 113.536 3.536L6.5 21.036H3v-3.572L16.732 3.732z" /></svg>
-                                    {!currentDoctor.signature_url && (
-                                        <span className="absolute -top-1 -right-1 w-2.5 h-2.5 bg-blue-500 rounded-full border border-white"></span>
-                                    )}
-                                </div>
+                                Active Queue
                             </button>
                             <button
-                                onClick={() => viewMode === 'queue' ? fetchQueue() : fetchHistory()}
-                                className="p-2 sm:p-2.5 bg-white text-gray-400 hover:text-gray-900 rounded-2xl border border-gray-200 hover:border-gray-300 transition-all shadow-sm flex-shrink-0"
-                                title="Reload"
+                                onClick={() => setViewMode('history')}
+                                className={`px-2 md:px-4 py-2 rounded-xl text-center text-xs md:text-sm font-bold transition-all duration-200 whitespace-nowrap ${viewMode === 'history' ? 'bg-black text-white shadow-md' : 'text-gray-700 hover:text-black hover:bg-gray-50'}`}
                             >
-                                <svg className={`w-5 h-5 ${loading ? 'animate-spin' : ''}`} fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15" />
-                                </svg>
+                                History Log
+                            </button>
+                            <button
+                                onClick={() => setViewMode('past_records')}
+                                className={`px-2 md:px-4 py-2 rounded-xl text-center text-xs md:text-sm font-bold transition-all duration-200 whitespace-nowrap ${viewMode === 'past_records' ? 'bg-black text-white shadow-md' : 'text-gray-700 hover:text-black hover:bg-gray-50'}`}
+                            >
+                                Past Records
+                            </button>
+                            <button
+                                onClick={() => setViewMode('admitted')}
+                                className={`px-2 md:px-4 py-2 rounded-xl text-center text-xs md:text-sm font-bold transition-all duration-200 whitespace-nowrap ${viewMode === 'admitted' ? 'bg-rose-600 text-white shadow-md' : 'text-gray-700 hover:text-rose-700 hover:bg-rose-50'}`}
+                            >
+                                Admitted
+                            </button>
+                            <button
+                                onClick={() => setViewMode('transplant')}
+                                className={`px-2 md:px-4 py-2 rounded-xl text-center text-xs md:text-sm font-bold transition-all duration-200 whitespace-nowrap ${viewMode === 'transplant' ? 'bg-teal-600 text-white shadow-md' : 'text-gray-700 hover:text-teal-700 hover:bg-teal-50'}`}
+                                title="Kidney and liver transplant recipients, with their own follow-up list"
+                            >
+                                Transplant
                             </button>
                         </div>
+                        <div className="hidden xl:flex">{renderToolButtons()}</div>
                     </div>
                 </div>
             </div>
