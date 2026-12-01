@@ -194,7 +194,7 @@ const EnterpriseDoctorDashboard: React.FC<EnterpriseDoctorDashboardProps> = ({
     // Which queue row's collapsed "Actions" menu is currently open (one at a time)
     const [actionsMenuQueueId, setActionsMenuQueueId] = useState<string | null>(null);
 
-    const [viewMode, setViewMode] = useState<'queue' | 'history' | 'ckd_snapshot' | 'past_records' | 'admitted'>('queue');
+    const [viewMode, setViewMode] = useState<'queue' | 'history' | 'ckd_snapshot' | 'past_records' | 'admitted' | 'transplant'>('queue');
     const [historyList, setHistoryList] = useState<any[]>([]);
 
     const [showSettingsModal, setShowSettingsModal] = useState(false);
@@ -2070,7 +2070,7 @@ const EnterpriseDoctorDashboard: React.FC<EnterpriseDoctorDashboardProps> = ({
                     <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2 sm:gap-3">
                         {/* Tab switcher — scrollable container prevents overflow on small tablets */}
                         <div className="flex-1 overflow-x-auto">
-                            <div className="bg-white p-1 rounded-2xl border border-gray-200 shadow-sm inline-grid grid-cols-4 gap-1 min-w-max w-full max-w-2xl">
+                            <div className="bg-white p-1 rounded-2xl border border-gray-200 shadow-sm inline-grid grid-cols-5 gap-1 min-w-max w-full max-w-3xl">
                                 <button
                                     onClick={() => setViewMode('queue')}
                                     className={`px-2.5 md:px-4 py-1.5 rounded-xl text-center text-[10px] sm:text-xs md:text-sm font-bold transition-all duration-200 whitespace-nowrap ${viewMode === 'queue' ? 'bg-black text-white shadow-md' : 'text-gray-700 hover:text-black hover:bg-gray-50'}`}
@@ -2094,6 +2094,13 @@ const EnterpriseDoctorDashboard: React.FC<EnterpriseDoctorDashboardProps> = ({
                                     className={`px-2.5 md:px-4 py-1.5 rounded-xl text-center text-[10px] sm:text-xs md:text-sm font-bold transition-all duration-200 whitespace-nowrap ${viewMode === 'admitted' ? 'bg-rose-600 text-white shadow-md' : 'text-gray-700 hover:text-rose-700 hover:bg-rose-50'}`}
                                 >
                                     Admitted
+                                </button>
+                                <button
+                                    onClick={() => setViewMode('transplant')}
+                                    className={`px-2.5 md:px-4 py-1.5 rounded-xl text-center text-[10px] sm:text-xs md:text-sm font-bold transition-all duration-200 whitespace-nowrap ${viewMode === 'transplant' ? 'bg-teal-600 text-white shadow-md' : 'text-gray-700 hover:text-teal-700 hover:bg-teal-50'}`}
+                                    title="Kidney and liver transplant recipients, with their own follow-up list"
+                                >
+                                    Transplant
                                 </button>
                             </div>
                         </div>
@@ -2163,8 +2170,18 @@ const EnterpriseDoctorDashboard: React.FC<EnterpriseDoctorDashboardProps> = ({
                 />
             ) : viewMode === 'past_records' ? (
                 <DoctorPastRecordsPanel
+                    key="past_records"
                     doctor={currentDoctor}
                     canViewFeedback={canViewFeedback}
+                    onBack={() => setViewMode('queue')}
+                    onViewPrescription={handleViewPrescription}
+                    onEditResend={handleEditResendPrescription}
+                />
+            ) : viewMode === 'transplant' ? (
+                <DoctorPastRecordsPanel
+                    key="transplant"
+                    cohort="transplant"
+                    doctor={currentDoctor}
                     onBack={() => setViewMode('queue')}
                     onViewPrescription={handleViewPrescription}
                     onEditResend={handleEditResendPrescription}

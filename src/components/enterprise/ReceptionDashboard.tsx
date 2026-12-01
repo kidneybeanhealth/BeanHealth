@@ -19,6 +19,7 @@ import {
     updatePatientAppAccess,
     type ReceptionPastRecordPatient,
     type ReceptionReviewFilter,
+    type PastRecordsCohort,
 } from '../../services/enterpriseReviewService';
 import AdmittedPatientsPanel from './AdmittedPatientsPanel';
 import { resolvePatientDoctorSpecialty } from './PastRecordsMetricsSection';
@@ -184,7 +185,12 @@ const ReceptionDashboard: React.FC = () => {
     const [doctors, setDoctors] = useState<DoctorProfile[]>([]);
     const [queue, setQueue] = useState<QueueItem[]>([]);
     const [isLoadingQueue, setIsLoadingQueue] = useState(false);
-    const [activeTab, setActiveTab] = useState<'queue' | 'patients' | 'past_records' | 'admitted'>('queue');
+    const [activeTab, setActiveTab] = useState<'queue' | 'patients' | 'past_records' | 'admitted' | 'transplant'>('queue');
+    /** Transplant Patients is the Past Records list narrowed to transplant recipients:
+     *  same cards, call log, View Rx and follow-up chips, its own tab. */
+    const isTransplantTab = activeTab === 'transplant';
+    const isPastRecordsList = activeTab === 'past_records' || isTransplantTab;
+    const pastRecordsCohort: PastRecordsCohort | undefined = isTransplantTab ? 'transplant' : undefined;
 
     // Walk-in / Registration Modal
     const [showWalkInModal, setShowWalkInModal] = useState(false);
@@ -416,6 +422,7 @@ const ReceptionDashboard: React.FC = () => {
     const [stopFollowupOverrides, setStopFollowupOverrides] = useState<Record<string, StopFollowupOverride>>({});
     const [updatingAccessPatientIds, setUpdatingAccessPatientIds] = useState<Set<string>>(new Set());
     const PAST_RECORDS_PER_PAGE = 50;
+    const pastRecordsRequestRef = useRef(0);
     /** Print pulls the whole filtered set in one go, independent of what's on screen. */
     const PAST_RECORDS_PRINT_LIMIT = 5000;
     const isPastRegistration = registrationMode === 'past_record';
@@ -431,6 +438,10 @@ const ReceptionDashboard: React.FC = () => {
         }
     ) => {
         if (!profile?.id) return;
+        // Past Records and Transplant Patients share this list. A load started on
+        // one tab must not land on the other, or the transplant list would briefly
+        // show every patient.
+        const requestId = ++pastRecordsRequestRef.current;
         if (!isBackground && !append) setIsLoadingQueue(true);
         if (append) setIsLoadingMorePast(true);
         try {
@@ -441,7 +452,9 @@ const ReceptionDashboard: React.FC = () => {
                 searchQuery: options?.searchValue ?? '',
                 reviewFilter: options?.reviewFilterValue ?? 'all',
                 reviewDate: options?.reviewDateValue || undefined,
+                cohort: pastRecordsCohort,
             });
+            if (requestId !== pastRecordsRequestRef.current) return;
 
             setPastRecordsTotal(result.totalCount);
             setHasMorePastRecords(result.hasMore);
@@ -470,7 +483,7 @@ const ReceptionDashboard: React.FC = () => {
             if (!isBackground && !append) setIsLoadingQueue(false);
             if (append) setIsLoadingMorePast(false);
         }
-    }, [profile?.id, stopFollowupOverrides]);
+    }, [profile?.id, stopFollowupOverrides, pastRecordsCohort]);
 
     const handleLoadMorePastRecords = () => {
         fetchPastRecords(true, pastRecordsPage + 1, true, {
@@ -523,6 +536,7 @@ const ReceptionDashboard: React.FC = () => {
                     searchQuery,
                     reviewFilter: 'overdue',
                     reviewDate: reviewDateFilter || undefined,
+                    cohort: pastRecordsCohort,
                     // Counting and grouping only; shares the list's decided set.
                     detail: 'lean',
                 });
@@ -535,7 +549,7 @@ const ReceptionDashboard: React.FC = () => {
             }
         })();
         return () => { isActive = false; };
-    }, [reviewFilter, profile?.id, searchQuery, reviewDateFilter, pastRecordsLoadedAt]);
+    }, [reviewFilter, profile?.id, searchQuery, reviewDateFilter, pastRecordsLoadedAt, pastRecordsCohort]);
 
     const missedMonths = useMemo(() => buildMissedMonths(missedAll), [missedAll]);
 
@@ -586,6 +600,7 @@ const ReceptionDashboard: React.FC = () => {
                 searchQuery,
                 reviewFilter: chipListFilter,
                 reviewDate: reviewDateFilter || undefined,
+                cohort: pastRecordsCohort,
             });
             printRecords = full.patients;
             // A month selection is a unit of work — printing "all missed" when the
@@ -992,7 +1007,7 @@ const ReceptionDashboard: React.FC = () => {
     }, [profile?.id, fetchDoctors, fetchQueue]);
 
     useEffect(() => {
-        if (activeTab !== 'past_records' || isPanelView) return;
+        if (!isPastRecordsList || isPanelView) return;
         setPastRecords([]);
         setPastRecordsPage(0);
         setHasMorePastRecords(true);
@@ -1004,7 +1019,7 @@ const ReceptionDashboard: React.FC = () => {
     }, [activeTab, reviewFilter, reviewDateFilter, fetchPastRecords]);
 
     useEffect(() => {
-        if (activeTab !== 'past_records' || isPanelView) return;
+        if (!isPastRecordsList || isPanelView) return;
 
         const debounce = setTimeout(() => {
             setPastRecords([]);
@@ -1984,7 +1999,7 @@ const ReceptionDashboard: React.FC = () => {
 
             // Refresh data
             fetchQueue();
-            if (activeTab === 'past_records') {
+            if (isPastRecordsList) {
                 setPastRecords(prev => prev.filter(p => p.id !== itemToDelete.id));
                 setPastRecordsTotal(prev => Math.max(0, prev - 1));
             }
@@ -2186,6 +2201,7 @@ const ReceptionDashboard: React.FC = () => {
                                     setHasMorePastRecords(true);
                                     setReviewFilter('all');
                                     setReviewDateFilter('');
+                                    if (activeTab === 'transplant') setSearchQuery('');
                                 }}
                                 className={`px-5 py-2 font-semibold text-sm rounded-lg transition-all whitespace-nowrap ${activeTab === 'past_records' ? 'bg-white shadow-sm text-gray-900' : 'text-gray-700'}`}
                                 title="Every patient on record, and who is due for follow-up"
@@ -2197,6 +2213,21 @@ const ReceptionDashboard: React.FC = () => {
                                 className={`px-5 py-2 font-semibold text-sm rounded-lg transition-all ${activeTab === 'admitted' ? 'bg-rose-600 text-white shadow-sm' : 'text-gray-700 hover:text-rose-700 hover:bg-rose-50'}`}
                             >
                                 Admitted Patients
+                            </button>
+                            <button
+                                onClick={() => {
+                                    setActiveTab('transplant');
+                                    setPastRecords([]);
+                                    setPastRecordsPage(0);
+                                    setHasMorePastRecords(true);
+                                    setReviewFilter('all');
+                                    setReviewDateFilter('');
+                                    setSearchQuery('');
+                                }}
+                                className={`px-5 py-2 font-semibold text-sm rounded-lg transition-all whitespace-nowrap ${activeTab === 'transplant' ? 'bg-teal-600 text-white shadow-sm' : 'text-gray-700 hover:text-teal-700 hover:bg-teal-50'}`}
+                                title="Kidney and liver transplant recipients, with their own follow-up list"
+                            >
+                                Transplant Patients
                             </button>
                         </div>
 
@@ -2276,14 +2307,19 @@ const ReceptionDashboard: React.FC = () => {
                                 />
                             )}
                         </div>
-                    ) : activeTab === 'past_records' ? (
+                    ) : isPastRecordsList ? (
                         <>
                             {/* Patient Database Header */}
                             <div className="px-6 py-4 bg-gray-50/50 border-b border-gray-100 space-y-3">
                                 <div className="flex flex-wrap items-center justify-between gap-2">
                                     <div className="flex items-center gap-2">
-                                        <svg className="w-5 h-5 text-orange-500" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M17 20h5v-2a3 3 0 00-5.356-1.857M17 20H7m10 0v-2c0-.656-.126-1.283-.356-1.857M7 20H2v-2a3 3 0 015.356-1.857M7 20v-2c0-.656.126-1.283.356-1.857m0 0a5.002 5.002 0 019.288 0M15 7a3 3 0 11-6 0 3 3 0 016 0z" /></svg>
-                                        <h3 className="text-sm font-bold text-gray-800">Patient Database</h3>
+                                        <svg className={`w-5 h-5 ${isTransplantTab ? 'text-teal-600' : 'text-orange-500'}`} fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M17 20h5v-2a3 3 0 00-5.356-1.857M17 20H7m10 0v-2c0-.656-.126-1.283-.356-1.857M7 20H2v-2a3 3 0 015.356-1.857M7 20v-2c0-.656.126-1.283.356-1.857m0 0a5.002 5.002 0 019.288 0M15 7a3 3 0 11-6 0 3 3 0 016 0z" /></svg>
+                                        <h3 className="text-sm font-bold text-gray-800">{isTransplantTab ? 'Transplant Patients' : 'Patient Database'}</h3>
+                                        {isTransplantTab && (
+                                            <span className="hidden md:inline text-xs text-gray-500">
+                                                Patients whose prescription diagnosis names a transplant. They stay in Past Records too.
+                                            </span>
+                                        )}
                                     </div>
                                     {pastRecordsTotal > 0 && !isPanelView && (
                                         <div className="flex flex-wrap items-center gap-2">
@@ -2316,7 +2352,9 @@ const ReceptionDashboard: React.FC = () => {
                                     <div className="flex flex-wrap items-center gap-2">
                                     <PastRecordsFilterChips
                                         // No 'feedback': patient feedback is for the chief doctors only (Oct 2026).
-                                        views={['all', 'due_today', 'due_tomorrow', 'upcoming', 'overdue', 'review_completed', 'followup_stopped', 'weekly_report', 'calendar', 'dialysis']}
+                                        views={isTransplantTab
+                                            ? ['all', 'due_today', 'due_tomorrow', 'upcoming', 'overdue', 'review_completed', 'followup_stopped']
+                                            : ['all', 'due_today', 'due_tomorrow', 'upcoming', 'overdue', 'review_completed', 'followup_stopped', 'weekly_report', 'calendar', 'dialysis']}
                                         value={reviewFilter}
                                         onChange={setReviewFilter}
                                     />
@@ -2335,6 +2373,7 @@ const ReceptionDashboard: React.FC = () => {
                                         )}
 
                                     <div className="flex flex-wrap items-center gap-2 ml-auto">
+                                        {!isTransplantTab && (
                                         <button
                                             type="button"
                                             onClick={handleOpenPastRegistrationModal}
@@ -2345,6 +2384,7 @@ const ReceptionDashboard: React.FC = () => {
                                             </svg>
                                             New Registration
                                         </button>
+                                        )}
                                         <button
                                             type="button"
                                             onClick={() => setShowAddFollowup(true)}
@@ -2396,7 +2436,7 @@ const ReceptionDashboard: React.FC = () => {
                             </div>
                             {isSearchingPastRecords && !isPanelView && (
                                 <div className="mx-4 mb-3 px-4 py-2.5 rounded-xl bg-sky-50 border border-sky-200 flex flex-wrap items-center gap-x-2 gap-y-1 text-sm">
-                                    <span className="font-semibold text-sky-800">Searching all patients.</span>
+                                    <span className="font-semibold text-sky-800">{isTransplantTab ? 'Searching all transplant patients.' : 'Searching all patients.'}</span>
                                     <span className="text-sky-700">
                                         Filters are paused so a patient is found whether or not they have a review, including anyone whose follow-up was stopped.
                                     </span>
@@ -2464,6 +2504,7 @@ const ReceptionDashboard: React.FC = () => {
                                                 onToggleCallHistory={togglePatientCallHistory}
                                                 locallyStoppedFollowupIds={locallyStoppedFollowupIds}
                                                 stopFollowupOverrides={stopFollowupOverrides}
+                                                showReviewSummary={isTransplantTab}
                                             />
                                         ))}
                                     </div>

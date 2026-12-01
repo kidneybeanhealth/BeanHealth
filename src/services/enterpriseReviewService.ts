@@ -141,6 +141,65 @@ interface FetchReceptionPastRecordsParams {
      * View Rx loads the prescriptions itself.
      */
     detail?: 'full' | 'lean';
+    /**
+     * Narrow the list to a clinical cohort before any chip applies. Patients in a
+     * cohort are ordinary Past Records patients: they still appear in every
+     * normal chip, and the cohort only adds a list of its own.
+     */
+    cohort?: PastRecordsCohort;
+}
+
+export type PastRecordsCohort = 'transplant';
+
+/**
+ * A diagnosis line that names a transplant, unless it names the patient as the
+ * donor ("renal transplant donor - left donor"). A donor is a healthy person who
+ * gave a kidney, not a recipient on lifelong immunosuppression.
+ */
+export function isTransplantRecipientDiagnosis(diagnosis: string | null | undefined): boolean {
+    if (!diagnosis) return false;
+    return /transplant(?!\w*\s*donor)/i.test(diagnosis);
+}
+
+/** The "Diagnosis:" line of a prescription's notes, or an empty string when it has none. */
+export function extractDiagnosisLine(notes: string | null | undefined): string {
+    if (!notes) return '';
+    const match = notes.match(/Diagnosis:([^\n]*)/i);
+    return match ? match[1] : '';
+}
+
+/**
+ * Every patient whose prescription diagnosis names them as a transplant
+ * recipient, any doctor, any date. Diagnosis is free text inside
+ * hospital_prescriptions.notes, so the database narrows on the keyword and the
+ * diagnosis line is checked here.
+ */
+export async function fetchTransplantPatientIds(hospitalId: string): Promise<Set<string>> {
+    const ids = new Set<string>();
+    const PAGE = 1000;
+    let from = 0;
+    while (true) {
+        const res = await withTimeout(
+            (supabase.from('hospital_prescriptions') as any)
+                .select('id, patient_id, notes')
+                .eq('hospital_id', hospitalId)
+                .ilike('notes', '%transplant%')
+                .order('id')
+                .range(from, from + PAGE - 1) as any,
+            10000,
+            'Timed out while finding transplant patients'
+        ) as SupabaseResult<any[]>;
+        if (res.error) throw res.error;
+        const rows = res.data || [];
+        for (const row of rows) {
+            if (row.patient_id && isTransplantRecipientDiagnosis(extractDiagnosisLine(row.notes))) {
+                ids.add(row.patient_id);
+            }
+        }
+        if (rows.length < PAGE) break;
+        from += PAGE;
+    }
+    return ids;
 }
 
 interface SupabaseResult<T = any> {
@@ -1008,11 +1067,12 @@ export async function fetchReceptionPastRecords(
         reviewFilter = 'all',
         reviewDate = '',
         detail = 'full',
+        cohort,
     } = params;
 
     const from = page * pageSize;
     const to = from + pageSize - 1;
-    const needsDerivedFiltering = reviewFilter !== 'all' || Boolean(reviewDate);
+    const needsDerivedFiltering = reviewFilter !== 'all' || Boolean(reviewDate) || Boolean(cohort);
 
     const buildPatientsQuery = (includeDeceasedFields: boolean, idChunk?: string[]): any => {
         const selectClause = includeDeceasedFields
@@ -1121,10 +1181,16 @@ export async function fetchReceptionPastRecords(
     // so the patient fetch is bounded by how many reviews are due rather than by
     // the size of the patient database (which would silently hit the 1000-row cap).
     const decided = await decidePastRecords(
-        [hospitalId, reviewFilter, reviewDate, searchQuery.trim().toLowerCase()].join('|'),
+        [hospitalId, reviewFilter, reviewDate, searchQuery.trim().toLowerCase(), cohort || ''].join('|'),
         page,
         async () => {
-            const candidateIds = await fetchFilterCandidatePatientIds(hospitalId, reviewFilter, reviewDate);
+            let candidateIds = await fetchFilterCandidatePatientIds(hospitalId, reviewFilter, reviewDate);
+            if (cohort === 'transplant') {
+                const cohortIds = await fetchTransplantPatientIds(hospitalId);
+                candidateIds = candidateIds
+                    ? new Set(Array.from(candidateIds).filter((id) => cohortIds.has(id)))
+                    : cohortIds;
+            }
             if (candidateIds && candidateIds.size === 0) return { records: [], base: new Map() };
             const patientsResult = await loadPatients(candidateIds ? Array.from(candidateIds) : null);
             const basePatients = patientsResult.data || [];

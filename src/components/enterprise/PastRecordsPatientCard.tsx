@@ -33,6 +33,7 @@ export type PastRecordsView = ReceptionReviewFilter | 'weekly_report' | 'calenda
 
 // Lives in pastRecordsPrint so the print builder pulls in no React.
 import { formatDoctorLabel } from './pastRecordsPrint';
+import { extractDiagnosisLine } from '../../services/enterpriseReviewService';
 export { formatDoctorLabel };
 
 export const getReviewFilterLabel = (filterKey: PastRecordsView): string => {
@@ -102,6 +103,12 @@ export interface PastRecordsPatientCardProps {
     /** Optimistic local state so a just-stopped follow-up reads correctly before the refetch lands. */
     locallyStoppedFollowupIds: Set<string>;
     stopFollowupOverrides: Record<string, StopFollowupOverride>;
+    /**
+     * Show the last review, the next review and the latest diagnosis as one strip.
+     * Transplant Patients turns it on: those patients are followed for years, and
+     * reception reads all three before ringing.
+     */
+    showReviewSummary?: boolean;
 }
 
 const PastRecordsPatientCard: React.FC<PastRecordsPatientCardProps> = ({
@@ -121,6 +128,7 @@ const PastRecordsPatientCard: React.FC<PastRecordsPatientCardProps> = ({
     onToggleCallHistory,
     locallyStoppedFollowupIds,
     stopFollowupOverrides,
+    showReviewSummary = false,
 }) => {
     const relationLabel = patient.gender === 'F' ? 'W/o' : 'S/o';
     const isFollowupStopped =
@@ -152,6 +160,16 @@ const PastRecordsPatientCard: React.FC<PastRecordsPatientCardProps> = ({
         .map((dr) => dr.reviewReason)
         .find((r) => r && r.trim()) || null;
     const lastCall = (patient.callHistory || [])[0] || null;
+
+    // Earliest review still ahead (today counts), across every treating doctor.
+    const nextReview = (patient.doctorReviews || [])
+        .filter((dr) => dr.reviewDate && ['due_today', 'due_tomorrow', 'upcoming'].includes(dr.reviewCategory))
+        .sort((a, b) => String(a.reviewDate).localeCompare(String(b.reviewDate)))[0] || null;
+    const latestDiagnosis = showReviewSummary
+        ? (patient.prescriptions || [])
+            .map((rx) => extractDiagnosisLine(rx.notes).trim())
+            .find((dx) => dx.length > 0) || null
+        : null;
 
     const visibleCallHistory = isCallHistoryExpanded ? callHistory : callHistory.slice(0, 2);
     const hiddenCallCount = Math.max(callHistory.length - 2, 0);
@@ -252,6 +270,47 @@ const PastRecordsPatientCard: React.FC<PastRecordsPatientCardProps> = ({
                                 Visits: {patient.prescriptions?.length || 0}
                             </span>
                         </div>
+
+                        {showReviewSummary && (
+                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-[12px]">
+                                <div className="rounded-lg border border-gray-200 bg-white px-3 py-2">
+                                    <p className="text-[10px] font-bold uppercase tracking-wide text-gray-500">Last review</p>
+                                    {latestVisit ? (
+                                        <p className="mt-0.5 text-gray-800">
+                                            <span className="font-bold">{formatPastDate(latestVisit.created_at)}</span>
+                                            {latestVisit.doctor?.name ? <span className="text-gray-500"> · {formatDoctorLabel(latestVisit.doctor.name)}</span> : null}
+                                        </p>
+                                    ) : (
+                                        <p className="mt-0.5 font-semibold text-gray-500">No recorded visit</p>
+                                    )}
+                                </div>
+                                <div className={`rounded-lg border px-3 py-2 ${nextReview
+                                    ? 'border-teal-200 bg-teal-50/60'
+                                    : overdueReview ? 'border-rose-200 bg-rose-50/60' : 'border-gray-200 bg-white'}`}>
+                                    <p className="text-[10px] font-bold uppercase tracking-wide text-gray-500">Upcoming review</p>
+                                    {patient.isDeceased || isFollowupStopped ? (
+                                        <p className="mt-0.5 font-semibold text-gray-500">None · follow-up ended</p>
+                                    ) : nextReview ? (
+                                        <p className="mt-0.5 text-teal-900">
+                                            <span className="font-bold">{formatPastDate(nextReview.reviewDate)}</span>
+                                            <span className="text-teal-700"> · {formatDoctorLabel(nextReview.doctorName)}</span>
+                                        </p>
+                                    ) : overdueReview ? (
+                                        <p className="mt-0.5 text-rose-900">
+                                            None booked · <span className="font-bold">missed {formatPastDate(overdueReview.reviewDate)}</span>
+                                        </p>
+                                    ) : (
+                                        <p className="mt-0.5 font-semibold text-gray-500">None booked</p>
+                                    )}
+                                </div>
+                                {latestDiagnosis && (
+                                    <div className="sm:col-span-2 rounded-lg border border-gray-200 bg-white px-3 py-2">
+                                        <p className="text-[10px] font-bold uppercase tracking-wide text-gray-500">Diagnosis (latest Rx)</p>
+                                        <p className="mt-0.5 text-gray-800 leading-relaxed">{latestDiagnosis}</p>
+                                    </div>
+                                )}
+                            </div>
+                        )}
 
                         {followupReason && !patient.isDeceased && !isFollowupStopped && (
                             <div className="rounded-lg border border-sky-200 bg-sky-50/70 px-3 py-2 text-[11px] leading-relaxed text-sky-900">

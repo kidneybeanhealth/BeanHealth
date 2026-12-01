@@ -7,6 +7,7 @@ import {
     updatePatientAppAccess,
     type ReceptionPastRecordPatient,
     type ReceptionReviewFilter,
+    type PastRecordsCohort,
 } from '../../services/enterpriseReviewService';
 
 import AddFollowupModal from './AddFollowupModal';
@@ -48,6 +49,13 @@ interface DoctorPastRecordsPanelProps {
     onEditResend?: (prescription: any) => void;
     /** Patient Feedback is shown to the chief doctor only; a PA or junior does not see it. */
     canViewFeedback?: boolean;
+    /**
+     * 'transplant' turns this panel into Transplant Patients: the same list,
+     * narrowed to transplant recipients, with only the follow-up chips. It lists
+     * the whole hospital's cohort rather than "your patients": it is a small
+     * clinical register, and at KKC both doctors work from one login.
+     */
+    cohort?: PastRecordsCohort;
 }
 
 type CallLogStatus = 'picked' | 'not_picked';
@@ -85,7 +93,8 @@ const toLocalISODate = (date: Date): string => {
     return `${yyyy}-${mm}-${dd}`;
 };
 
-const DoctorPastRecordsPanel: React.FC<DoctorPastRecordsPanelProps> = ({ doctor, onBack, onViewPrescription, onEditResend, canViewFeedback = false }) => {
+const DoctorPastRecordsPanel: React.FC<DoctorPastRecordsPanelProps> = ({ doctor, onBack, onViewPrescription, onEditResend, canViewFeedback = false, cohort }) => {
+    const isTransplant = cohort === 'transplant';
     const [pastRecords, setPastRecords] = useState<ReceptionPastRecordPatient[]>([]);
     const [searchQuery, setSearchQuery] = useState('');
     const [reviewFilter, setReviewFilter] = useState<PastRecordsView>('all');
@@ -138,6 +147,12 @@ const DoctorPastRecordsPanel: React.FC<DoctorPastRecordsPanelProps> = ({ doctor,
             : myReview.reviewCategory === filter;
     }, [doctor.id]);
 
+    /** Past Records keeps this doctor's patients; a cohort list keeps the whole cohort. */
+    const inScope = useCallback((patient: ReceptionPastRecordPatient, filter: ReceptionReviewFilter) => {
+        if (cohort) return true;
+        return belongsToThisDoctor(patient, filter);
+    }, [cohort, belongsToThisDoctor]);
+
     const fetchPastRecords = useCallback(async (isBackground = false, page = 0, append = false) => {
         if (!doctor.hospital_id) return;
         if (isPanelView) return; // report views don't use the patient list
@@ -151,6 +166,7 @@ const DoctorPastRecordsPanel: React.FC<DoctorPastRecordsPanelProps> = ({ doctor,
                 searchQuery,
                 reviewFilter: activeListFilter,
                 reviewDate: reviewDateFilter,
+                cohort,
             });
 
             setPastRecordsTotal(result.totalCount);
@@ -164,7 +180,7 @@ const DoctorPastRecordsPanel: React.FC<DoctorPastRecordsPanelProps> = ({ doctor,
             // another. Without the second check below, that would leak the other doctor's
             // bucket into this one: Dr B would see a patient under "Due Tomorrow" when it
             // is Dr A they are due with.
-            const filteredPatients = result.patients.filter((patient) => belongsToThisDoctor(patient, activeListFilter));
+            const filteredPatients = result.patients.filter((patient) => inScope(patient, activeListFilter));
             
             const mergedPatients = filteredPatients.map((patient) => {
                 const localOverride = stopFollowupOverrides[patient.id];
@@ -186,7 +202,7 @@ const DoctorPastRecordsPanel: React.FC<DoctorPastRecordsPanelProps> = ({ doctor,
             if (!isBackground && !append) setLoading(false);
             if (append) setIsLoadingMorePast(false);
         }
-    }, [doctor.hospital_id, searchQuery, activeListFilter, isPanelView, reviewDateFilter, stopFollowupOverrides, belongsToThisDoctor]);
+    }, [doctor.hospital_id, searchQuery, activeListFilter, isPanelView, reviewDateFilter, stopFollowupOverrides, inScope, cohort]);
 
     useEffect(() => {
         fetchPastRecords();
@@ -255,11 +271,12 @@ const DoctorPastRecordsPanel: React.FC<DoctorPastRecordsPanelProps> = ({ doctor,
                     searchQuery,
                     reviewFilter: 'overdue',
                     reviewDate: reviewDateFilter,
+                    cohort,
                     // Counting and grouping only; shares the list's decided set.
                     detail: 'lean',
                 });
                 if (isActive) {
-                    setMissedAll(full.patients.filter(p => belongsToThisDoctor(p, 'overdue')));
+                    setMissedAll(full.patients.filter(p => inScope(p, 'overdue')));
                 }
             } catch (err) {
                 console.error('[Missed Followup] month breakdown failed', err);
@@ -269,7 +286,7 @@ const DoctorPastRecordsPanel: React.FC<DoctorPastRecordsPanelProps> = ({ doctor,
             }
         })();
         return () => { isActive = false; };
-    }, [reviewFilter, doctor.hospital_id, searchQuery, reviewDateFilter, belongsToThisDoctor, pastRecordsLoadedAt]);
+    }, [reviewFilter, doctor.hospital_id, searchQuery, reviewDateFilter, inScope, pastRecordsLoadedAt, cohort]);
 
     const missedMonths = useMemo(() => buildMissedMonths(missedAll), [missedAll]);
 
@@ -309,10 +326,11 @@ const DoctorPastRecordsPanel: React.FC<DoctorPastRecordsPanelProps> = ({ doctor,
                 searchQuery,
                 reviewFilter: activeListFilter,
                 reviewDate: reviewDateFilter || undefined,
+                cohort,
             });
             // Same doctor scoping the on-screen list applies — printing the
             // hospital-wide set here would hand this doctor other doctors' patients.
-            printRecords = full.patients.filter((patient) => belongsToThisDoctor(patient, activeListFilter));
+            printRecords = full.patients.filter((patient) => inScope(patient, activeListFilter));
             if (reviewFilter === 'overdue' && missedMonth) {
                 printRecords = printRecords.filter(
                     (patient) => (missedReviewDate(patient) || '').slice(0, 7) === missedMonth
@@ -644,8 +662,12 @@ const DoctorPastRecordsPanel: React.FC<DoctorPastRecordsPanelProps> = ({ doctor,
         <div className="space-y-6 animate-fade-in">
             <div className="flex flex-col sm:flex-row sm:items-end sm:justify-between gap-4">
                 <div>
-                    <h2 className="text-2xl sm:text-3xl font-bold tracking-tight text-gray-900">Past Records</h2>
-                    <p className="text-sm sm:text-base text-gray-600">Reception-style review tracking and call log workflow</p>
+                    <h2 className="text-2xl sm:text-3xl font-bold tracking-tight text-gray-900">{isTransplant ? 'Transplant Patients' : 'Past Records'}</h2>
+                    <p className="text-sm sm:text-base text-gray-600">
+                        {isTransplant
+                            ? 'Every patient whose prescription diagnosis names a transplant. They stay in Past Records too.'
+                            : 'Reception-style review tracking and call log workflow'}
+                    </p>
                 </div>
                 <button
                     onClick={onBack}
@@ -660,7 +682,7 @@ const DoctorPastRecordsPanel: React.FC<DoctorPastRecordsPanelProps> = ({ doctor,
                     <div className="flex flex-wrap items-center justify-between gap-2">
                         <div className="flex items-center gap-2">
                             <svg className="w-5 h-5 text-orange-500" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M17 20h5v-2a3 3 0 00-5.356-1.857M17 20H7m10 0v-2c0-.656-.126-1.283-.356-1.857M7 20H2v-2a3 3 0 015.356-1.857M7 20v-2c0-.656.126-1.283.356-1.857m0 0a5.002 5.002 0 019.288 0M15 7a3 3 0 11-6 0 3 3 0 016 0z" /></svg>
-                            <h3 className="text-sm font-bold text-gray-800">Patient Database</h3>
+                            <h3 className="text-sm font-bold text-gray-800">{isTransplant ? 'Transplant recipients' : 'Patient Database'}</h3>
                         </div>
                         {pastRecordsTotal > 0 && !isPanelView && (
                             <div className="flex flex-wrap items-center gap-2">
@@ -669,9 +691,9 @@ const DoctorPastRecordsPanel: React.FC<DoctorPastRecordsPanelProps> = ({ doctor,
                                     "38 of 44" read as "6 still to load" when it actually meant
                                     "6 belong to another doctor". */}
                                 <span className="text-xs text-gray-600 font-semibold bg-white px-3 py-1 rounded-full border border-gray-200">
-                                    {pastRecords.length} your patients
+                                    {isTransplant ? `${pastRecords.length} of ${pastRecordsTotal} patients` : `${pastRecords.length} your patients`}
                                 </span>
-                                {pastRecordsTotal > pastRecords.length && (
+                                {!isTransplant && pastRecordsTotal > pastRecords.length && (
                                     <span className="text-xs font-medium text-gray-400 bg-white px-3 py-1 rounded-full border border-gray-200">
                                         {pastRecordsTotal} in hospital
                                     </span>
@@ -698,7 +720,9 @@ const DoctorPastRecordsPanel: React.FC<DoctorPastRecordsPanelProps> = ({ doctor,
 
                     <div className="flex flex-wrap items-center gap-2">
 <PastRecordsFilterChips
-                            views={['all', 'due_today', 'due_tomorrow', 'upcoming', 'overdue', 'review_completed', 'followup_stopped', 'weekly_report', 'calendar', ...(canViewFeedback ? ['feedback' as const] : []), 'dialysis']}
+                            views={isTransplant
+                                ? ['all', 'due_today', 'due_tomorrow', 'upcoming', 'overdue', 'review_completed', 'followup_stopped']
+                                : ['all', 'due_today', 'due_tomorrow', 'upcoming', 'overdue', 'review_completed', 'followup_stopped', 'weekly_report', 'calendar', ...(canViewFeedback ? ['feedback' as const] : []), 'dialysis']}
                             value={reviewFilter}
                             onChange={setReviewFilter}
                         />
@@ -823,6 +847,7 @@ const DoctorPastRecordsPanel: React.FC<DoctorPastRecordsPanelProps> = ({ doctor,
                                 onToggleCallHistory={togglePatientCallHistory}
                                 locallyStoppedFollowupIds={locallyStoppedFollowupIds}
                                 stopFollowupOverrides={stopFollowupOverrides}
+                                showReviewSummary={isTransplant}
                             />
                         ))}
                     </div>
