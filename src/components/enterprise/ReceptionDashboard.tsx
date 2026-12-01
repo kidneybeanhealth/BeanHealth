@@ -2179,17 +2179,19 @@ const ReceptionDashboard: React.FC = () => {
 
                 {/* Queue List */}
                 <div className="bg-white rounded-2xl shadow-sm border border-gray-100 overflow-hidden">
-                    <div className="px-6 py-4 border-b border-gray-100 flex items-center justify-between">
-                        <div className="flex gap-2 p-1 bg-gray-100 rounded-xl">
+                    {/* Tabs fill the row as equal segments (3 + 2 on a phone) instead of one
+                        long strip that ran off the edge. Long names shorten below xl. */}
+                    <div className="px-3 sm:px-6 py-4 border-b border-gray-100">
+                        <div className="grid grid-cols-3 sm:grid-cols-5 gap-1 p-1 bg-gray-100 rounded-xl">
                             <button
                                 onClick={() => setActiveTab('queue')}
-                                className={`px-5 py-2 font-semibold text-sm rounded-lg transition-all ${activeTab === 'queue' ? 'bg-white shadow-sm text-gray-900' : 'text-gray-700'}`}
+                                className={`px-2 lg:px-4 py-2 font-semibold text-xs sm:text-sm rounded-lg transition-all whitespace-nowrap text-center ${activeTab === 'queue' ? 'bg-white shadow-sm text-gray-900' : 'text-gray-700'}`}
                             >
                                 Live Queue
                             </button>
                             <button
                                 onClick={() => setActiveTab('patients')}
-                                className={`px-5 py-2 font-semibold text-sm rounded-lg transition-all ${activeTab === 'patients' ? 'bg-white shadow-sm text-gray-900' : 'text-gray-700'}`}
+                                className={`px-2 lg:px-4 py-2 font-semibold text-xs sm:text-sm rounded-lg transition-all whitespace-nowrap text-center ${activeTab === 'patients' ? 'bg-white shadow-sm text-gray-900' : 'text-gray-700'}`}
                             >
                                 History Log
                             </button>
@@ -2203,16 +2205,18 @@ const ReceptionDashboard: React.FC = () => {
                                     setReviewDateFilter('');
                                     if (activeTab === 'transplant') setSearchQuery('');
                                 }}
-                                className={`px-5 py-2 font-semibold text-sm rounded-lg transition-all whitespace-nowrap ${activeTab === 'past_records' ? 'bg-white shadow-sm text-gray-900' : 'text-gray-700'}`}
+                                className={`px-2 lg:px-4 py-2 font-semibold text-xs sm:text-sm rounded-lg transition-all whitespace-nowrap text-center ${activeTab === 'past_records' ? 'bg-white shadow-sm text-gray-900' : 'text-gray-700'}`}
                                 title="Every patient on record, and who is due for follow-up"
                             >
-                                Past Records and Follow-up
+                                <span className="xl:hidden">Past Records</span>
+                                <span className="hidden xl:inline">Past Records and Follow-up</span>
                             </button>
                             <button
                                 onClick={() => setActiveTab('admitted')}
-                                className={`px-5 py-2 font-semibold text-sm rounded-lg transition-all ${activeTab === 'admitted' ? 'bg-rose-600 text-white shadow-sm' : 'text-gray-700 hover:text-rose-700 hover:bg-rose-50'}`}
+                                className={`px-2 lg:px-4 py-2 font-semibold text-xs sm:text-sm rounded-lg transition-all whitespace-nowrap text-center ${activeTab === 'admitted' ? 'bg-rose-600 text-white shadow-sm' : 'text-gray-700 hover:text-rose-700 hover:bg-rose-50'}`}
                             >
-                                Admitted Patients
+                                <span className="xl:hidden">Admitted</span>
+                                <span className="hidden xl:inline">Admitted Patients</span>
                             </button>
                             <button
                                 onClick={() => {
@@ -2224,19 +2228,45 @@ const ReceptionDashboard: React.FC = () => {
                                     setReviewDateFilter('');
                                     setSearchQuery('');
                                 }}
-                                className={`px-5 py-2 font-semibold text-sm rounded-lg transition-all whitespace-nowrap ${activeTab === 'transplant' ? 'bg-teal-600 text-white shadow-sm' : 'text-gray-700 hover:text-teal-700 hover:bg-teal-50'}`}
+                                className={`px-2 lg:px-4 py-2 font-semibold text-xs sm:text-sm rounded-lg transition-all whitespace-nowrap text-center ${activeTab === 'transplant' ? 'bg-teal-600 text-white shadow-sm' : 'text-gray-700 hover:text-teal-700 hover:bg-teal-50'}`}
                                 title="Kidney and liver transplant recipients, with their own follow-up list"
                             >
-                                Transplant Patients
+                                <span className="xl:hidden">Transplant</span>
+                                <span className="hidden xl:inline">Transplant Patients</span>
                             </button>
                         </div>
+                    </div>
 
-                        {(activeTab === 'queue' || activeTab === 'patients') && (
+                    {/* Doctor filter + token order — only on Live Queue / History Log. The sort
+                        button sorts these two lists, so it sits with their filter, not the tabs. */}
+                    {(activeTab === 'queue' || activeTab === 'patients') && (
+                        <div className="px-3 sm:px-6 py-3 border-b border-gray-100 flex items-center gap-2 flex-wrap bg-gray-50/60">
+                            {doctors.length > 1 && (
+                                <>
+                                    <span className="text-xs font-bold text-gray-500 uppercase tracking-wide mr-1">Doctor:</span>
+                                    <button
+                                        onClick={() => setQueueDoctorFilter('all')}
+                                        className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-all ${queueDoctorFilter === 'all' ? 'bg-indigo-600 text-white' : 'bg-white border border-gray-200 text-gray-600 hover:border-indigo-300 hover:text-indigo-700'}`}
+                                    >
+                                        All
+                                    </button>
+                                    {doctors.map(doc => (
+                                        <button
+                                            key={doc.id}
+                                            onClick={() => setQueueDoctorFilter(queueDoctorFilter === doc.id ? 'all' : doc.id)}
+                                            className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-all ${queueDoctorFilter === doc.id ? 'bg-indigo-600 text-white' : 'bg-white border border-gray-200 text-gray-600 hover:border-indigo-300 hover:text-indigo-700'}`}
+                                        >
+                                            {formatDoctorName(doc.name)}
+                                        </button>
+                                    ))}
+                                </>
+                            )}
+
                             <button
                                 type="button"
                                 onClick={() => setQueueSortDir(d => d === 'asc' ? 'desc' : 'asc')}
                                 title={`Token order: ${queueSortDir === 'asc' ? 'ascending (1 → 9)' : 'descending (9 → 1)'} — click to switch`}
-                                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs font-bold text-gray-600 bg-white border border-gray-200 hover:border-indigo-300 hover:text-indigo-700 transition-colors whitespace-nowrap"
+                                className="ml-auto inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold text-gray-600 bg-white border border-gray-200 hover:border-indigo-300 hover:text-indigo-700 transition-colors whitespace-nowrap"
                             >
                                 <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                                     {queueSortDir === 'asc' ? (
@@ -2247,28 +2277,6 @@ const ReceptionDashboard: React.FC = () => {
                                 </svg>
                                 Token {queueSortDir === 'asc' ? 'Asc' : 'Desc'}
                             </button>
-                        )}
-                    </div>
-
-                    {/* Doctor filter — only shown on Live Queue / History Log tabs */}
-                    {(activeTab === 'queue' || activeTab === 'patients') && doctors.length > 1 && (
-                        <div className="px-6 py-3 border-b border-gray-100 flex items-center gap-2 flex-wrap bg-gray-50/60">
-                            <span className="text-xs font-bold text-gray-500 uppercase tracking-wide mr-1">Doctor:</span>
-                            <button
-                                onClick={() => setQueueDoctorFilter('all')}
-                                className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-all ${queueDoctorFilter === 'all' ? 'bg-indigo-600 text-white' : 'bg-white border border-gray-200 text-gray-600 hover:border-indigo-300 hover:text-indigo-700'}`}
-                            >
-                                All
-                            </button>
-                            {doctors.map(doc => (
-                                <button
-                                    key={doc.id}
-                                    onClick={() => setQueueDoctorFilter(queueDoctorFilter === doc.id ? 'all' : doc.id)}
-                                    className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-all ${queueDoctorFilter === doc.id ? 'bg-indigo-600 text-white' : 'bg-white border border-gray-200 text-gray-600 hover:border-indigo-300 hover:text-indigo-700'}`}
-                                >
-                                    {formatDoctorName(doc.name)}
-                                </button>
-                            ))}
                         </div>
                     )}
 
